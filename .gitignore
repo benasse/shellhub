@@ -52,3 +52,10 @@ docs/adr
 .claude/rules
 .claude/hooks
 .claude/skills
+
+# Local Windows builds and private test state
+/.local/
+/*.exe
+/*.exe.sha256
+/artifacts/
+/shellhub-agent-linux-phase1
