@@ -46,7 +46,14 @@ func runWindows(check bool, timeout time.Duration) error {
 	if cfg.SingleUserPassword != "" || cfg.SimpleUserPassword != "" {
 		return errors.New("password authentication is unsupported on Windows")
 	}
-	ag, err := agentd.NewAgentWithConfig(cfg, new(agentd.WindowsHostMode))
+	mode := new(agentd.WindowsHostMode)
+	if !check {
+		mode, err = agentd.NewWindowsHostMode(cfg.WindowsUsername)
+		if err != nil {
+			return err
+		}
+	}
+	ag, err := agentd.NewAgentWithConfig(cfg, mode)
 	if err != nil {
 		return err
 	}
@@ -69,7 +76,7 @@ func runWindows(check bool, timeout time.Duration) error {
 	if check {
 		return nil
 	}
-	log.Info("Phase 1: SSH sessions disabled; starting outbound transport")
+	log.Info("Starting outbound transport; Windows command execution is not yet available")
 	return ag.Listen(ctx)
 }
 

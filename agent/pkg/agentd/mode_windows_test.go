@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-func TestWindowsPhaseOneRefusesRemoteAccess(t *testing.T) {
+func TestWindowsUnconfiguredModeRefusesRemoteAccess(t *testing.T) {
 	mode := new(WindowsHostMode)
 	if mode.Password(nil, "Administrator", "anything") || mode.PublicKey(nil, "Administrator", nil) {
-		t.Fatal("phase 1 allowed SSH access")
+		t.Fatal("unconfigured Windows mode allowed SSH access")
 	}
 	if !networkProxyDisabled(mode) {
 		t.Fatal("Windows network proxy enabled")

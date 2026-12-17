@@ -1,8 +1,10 @@
 package agentd
 
 import (
+	"errors"
 	"fmt"
 	"github.com/shellhub-io/shellhub/pkg/envs"
+	"net/url"
 	"os"
 	"path/filepath"
 )
@@ -31,5 +33,16 @@ func LoadWindowsConfig() (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid Windows configuration: %w", err)
 	}
+	if err := validateWindowsHTTPS(cfg.ServerAddress); err != nil {
+		return nil, err
+	}
 	return cfg, nil
+}
+
+func validateWindowsHTTPS(address string) error {
+	server, err := url.ParseRequestURI(address)
+	if err != nil || server.Scheme != "https" || server.Host == "" || server.User != nil {
+		return errors.New("Windows requires an HTTPS server address without embedded credentials")
+	}
+	return nil
 }

@@ -82,6 +82,9 @@ import (
 
 // Config provides the configuration for the agent service.
 type Config struct {
+	// WindowsUsername is the only SSH login accepted by WindowsHostMode.
+	WindowsUsername string `env:"WINDOWS_USERNAME"`
+
 	// Set the ShellHub Cloud server address the agent will use to connect.
 	// This is required.
 	ServerAddress string `env:"SERVER_ADDRESS,required" validate:"required"`

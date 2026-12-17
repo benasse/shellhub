@@ -24,8 +24,9 @@ type Server struct {
 	ContainerID       string
 	keepAliveInterval uint32
 
-	mode     modes.Mode
-	Sessions sync.Map
+	mode              modes.Mode
+	Sessions          sync.Map
+	disableForwarding bool
 }
 
 // SSH channels supported by the SSH server.
@@ -73,6 +74,10 @@ type Config struct {
 	KeepAliveInterval uint32
 	// Features list of featues on SSH server.
 	Features Feature
+	// PublicKeyOnly removes password authentication from the advertised methods.
+	PublicKeyOnly bool
+	// DisableForwarding rejects agent, network and socket forwarding requests.
+	DisableForwarding bool
 }
 
 // NewServer creates a new server SSH agent server.
@@ -81,6 +86,7 @@ func NewServer(mode modes.Mode, cfg *Config) *Server {
 		mode:              mode,
 		keepAliveInterval: max(cfg.KeepAliveInterval, 1),
 		Sessions:          sync.Map{},
+		disableForwarding: cfg.DisableForwarding,
 	}
 
 	server.sshd = &gliderssh.Server{
@@ -90,15 +96,22 @@ func NewServer(mode modes.Mode, cfg *Config) *Server {
 		SessionRequestCallback: server.sessionRequestCallback,
 		SubsystemHandlers:      subsystemHandlers(mode),
 		LocalPortForwardingCallback: func(_ gliderssh.Context, _ string, _ uint32) bool {
-			return cfg.Features&LocalPortForwardFeature > 0
+			return !cfg.DisableForwarding && cfg.Features&LocalPortForwardFeature > 0
 		},
 		ReversePortForwardingCallback: func(_ gliderssh.Context, _ string, _ uint32) bool {
-			return cfg.Features&ReversePortForwardFeature > 0
+			return !cfg.DisableForwarding && cfg.Features&ReversePortForwardFeature > 0
 		},
 		ChannelHandlers: map[string]gliderssh.ChannelHandler{
 			ChannelSession:     gliderssh.DefaultSessionHandler,
 			ChannelDirectTcpip: gliderssh.DirectTCPIPHandler,
 		},
+	}
+	if cfg.PublicKeyOnly {
+		server.sshd.PasswordHandler = nil
+	}
+	if cfg.DisableForwarding {
+		server.sshd.ChannelHandlers = map[string]gliderssh.ChannelHandler{ChannelSession: restrictedSessionHandler}
+		server.sshd.RequestHandlers = map[string]gliderssh.RequestHandler{}
 	}
 
 	if allocator, ok := mode.(modes.TerminalAllocator); ok {
@@ -160,6 +173,9 @@ const (
 )
 
 func (s *Server) sessionRequestCallback(session gliderssh.Session, requestType string) bool {
+	if policy, ok := s.mode.(interface{ AllowSessionRequest(string) bool }); ok && !policy.AllowSessionRequest(requestType) {
+		return false
+	}
 	session.Context().SetValue("request_type", requestType)
 
 	s.startKeepAliveOnce(session.Context())
@@ -184,6 +200,8 @@ func (s *Server) startKeepAliveOnce(connCtx gliderssh.Context) {
 
 // HandleConn serves conn as an SSH connection. It is how the tunnel hands a session over.
 func (s *Server) HandleConn(conn net.Conn) {
+	log.Info("SSH connection opened")
+	defer log.Info("SSH connection closed")
 	s.sshd.HandleConn(conn)
 }
 

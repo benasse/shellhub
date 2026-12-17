@@ -3,15 +3,12 @@
 package host
 
 import (
-	"crypto"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
+	"context"
 
 	gliderssh "github.com/gliderlabs/ssh"
 	"github.com/shellhub-io/shellhub/agent/pkg/osauth"
 	"github.com/shellhub-io/shellhub/agent/server/modes"
+	"github.com/shellhub-io/shellhub/agent/server/modes/keyauth"
 	"github.com/shellhub-io/shellhub/pkg/api/client"
 	"github.com/shellhub-io/shellhub/pkg/models"
 	log "github.com/sirupsen/logrus"
@@ -76,111 +73,17 @@ func (a *Authenticator) PublicKey(ctx gliderssh.Context, _ string, key gliderssh
 		return false
 	}
 
-	if key == nil {
+	if key == nil || a.authData == nil || a.deviceName == nil {
 		return false
 	}
-
-	type Signature struct {
-		Username  string `json:"Username"`
-		Namespace string `json:"Namespace"`
-	}
-
-	sig := &Signature{
-		Username:  ctx.User(),
-		Namespace: *a.deviceName,
-	}
-
-	sigBytes, err := json.Marshal(sig)
+	err := keyauth.Verify(context.Background(), func(_ context.Context, req *models.PublicKeyAuthRequest, token string) (*models.PublicKeyAuthResponse, error) {
+		return a.api.AuthPublicKey(req, token)
+	}, ctx.User(), *a.deviceName, a.authData.Token, key)
+	entry := log.WithFields(log.Fields{"container": *a.deviceName, "username": ctx.User(), "fingerprint": gossh.FingerprintLegacyMD5(key)})
 	if err != nil {
-		log.WithFields(
-			log.Fields{
-				"container": *a.deviceName,
-				"username":  ctx.User(),
-			},
-		).WithError(err).Error("failed to marshal signature")
-
+		entry.WithError(err).Error("failed to authenticate the user via public key")
 		return false
 	}
-
-	sigHash := sha256.Sum256(sigBytes)
-
-	fingerprint := gossh.FingerprintLegacyMD5(key)
-	res, err := a.api.AuthPublicKey(&models.PublicKeyAuthRequest{
-		Fingerprint: fingerprint,
-		Data:        string(sigBytes),
-	}, a.authData.Token)
-	if err != nil {
-		log.WithFields(
-			log.Fields{
-				"container":   *a.deviceName,
-				"username":    ctx.User(),
-				"fingerprint": fingerprint,
-			},
-		).WithError(err).Error("failed to authenticate the user via public key")
-
-		return false
-	}
-
-	digest, err := base64.StdEncoding.DecodeString(res.Signature)
-	if err != nil {
-		log.WithFields(
-			log.Fields{
-				"container":   *a.deviceName,
-				"username":    ctx.User(),
-				"fingerprint": fingerprint,
-			},
-		).WithError(err).Error("failed to decode the signature")
-
-		return false
-	}
-
-	cryptoKey, ok := key.(gossh.CryptoPublicKey)
-	if !ok {
-		log.WithFields(
-			log.Fields{
-				"container":   *a.deviceName,
-				"username":    ctx.User(),
-				"fingerprint": fingerprint,
-			},
-		).Error("failed to get the crypto public key")
-
-		return false
-	}
-
-	pubCrypto := cryptoKey.CryptoPublicKey()
-
-	pubKey, ok := pubCrypto.(*rsa.PublicKey)
-	if !ok {
-		log.WithFields(
-			log.Fields{
-				"container":   *a.deviceName,
-				"username":    ctx.User(),
-				"fingerprint": fingerprint,
-			},
-		).Error("failed to convert the crypto public key")
-
-		return false
-	}
-
-	if err = rsa.VerifyPKCS1v15(pubKey, crypto.SHA256, sigHash[:], digest); err != nil {
-		log.WithFields(
-			log.Fields{
-				"container":   *a.deviceName,
-				"username":    ctx.User(),
-				"fingerprint": fingerprint,
-			},
-		).WithError(err).Error("failed to verify the signature")
-
-		return false
-	}
-
-	log.WithFields(
-		log.Fields{
-			"container":   *a.deviceName,
-			"username":    ctx.User(),
-			"fingerprint": fingerprint,
-		},
-	).Info("using public key authentication")
-
+	entry.Info("using public key authentication")
 	return true
 }

@@ -56,6 +56,10 @@ func (s *Server) sessionHandler(session gliderssh.Session) {
 	log.Info("New session request")
 
 	if gliderssh.AgentRequested(session) {
+		if s.disableForwarding {
+			_ = session.Exit(1)
+			return
+		}
 		user, err := user.Lookup(session.User())
 		if err != nil {
 			log.WithError(err).Error("failed to get the user")
