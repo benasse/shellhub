@@ -1,3 +1,5 @@
+//go:build !windows
+
 package command
 
 // SFTPServerMode selects how an SFTP subsystem request is served.

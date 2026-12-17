@@ -68,7 +68,6 @@ import (
 	"github.com/Masterminds/semver/v3"
 	"github.com/pkg/errors"
 	"github.com/shellhub-io/shellhub/agent/pkg/keygen"
-	"github.com/shellhub-io/shellhub/agent/pkg/sysinfo"
 	"github.com/shellhub-io/shellhub/agent/pkg/tunnel"
 	"github.com/shellhub-io/shellhub/agent/server"
 	"github.com/shellhub-io/shellhub/pkg/api/client"
@@ -652,27 +651,6 @@ func (a *Agent) readKey() error {
 	return err
 }
 
-func (a *Agent) generateDeviceIdentity() error {
-	if id := a.config.PreferredIdentity; id != "" {
-		a.Identity = &models.DeviceIdentity{
-			MAC: id,
-		}
-
-		return nil
-	}
-
-	iface, err := sysinfo.PrimaryInterface()
-	if err != nil {
-		return err
-	}
-
-	a.Identity = &models.DeviceIdentity{
-		MAC: iface.HardwareAddr.String(),
-	}
-
-	return nil
-}
-
 func (a *Agent) loadDeviceInfo() error {
 	info, err := a.mode.GetInfo()
 	if err != nil {
@@ -859,7 +837,9 @@ func (a *Agent) Listen(ctx context.Context) error {
 
 		tun.Handle(HandleSSHOpenV1, sshHandlerV1(a))
 		tun.Handle(HandleSSHCloseV1, sshCloseHandlerV1(a))
-		tun.Handle(HandleHTTPProxyV1, httpProxyHandlerV1(a))
+		if !networkProxyDisabled(a.mode) {
+			tun.Handle(HandleHTTPProxyV1, httpProxyHandlerV1(a))
+		}
 
 		return a.serveTunnel(ctx, func(ctx context.Context) (net.Listener, error) {
 			return a.cli.NewReverseListenerV1(ctx, a.auth().Token, tunnelproto.ConnectionV1Path)
@@ -869,7 +849,9 @@ func (a *Agent) Listen(ctx context.Context) error {
 
 		tun.Handle(tunnelproto.ProtoSSHOpen, sshHandlerV2(a))
 		tun.Handle(tunnelproto.ProtoSSHClose, sshCloseHandlerV2(a))
-		tun.Handle(tunnelproto.ProtoHTTPProxy, httpProxyHandlerV2(a))
+		if !networkProxyDisabled(a.mode) {
+			tun.Handle(tunnelproto.ProtoHTTPProxy, httpProxyHandlerV2(a))
+		}
 
 		return a.serveTunnel(ctx, func(ctx context.Context) (net.Listener, error) {
 			auth := a.auth()

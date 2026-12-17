@@ -41,3 +41,8 @@ type Subsystemer interface {
 	// SFTP must be implemented to deal with SFTP session.
 	SFTP(session gliderssh.Session) error
 }
+
+// TerminalAllocator is the optional host terminal capability used by the SSH server.
+type TerminalAllocator interface {
+	AllocatePty(gliderssh.Context, gliderssh.Session, gliderssh.Pty) (func() error, error)
+}

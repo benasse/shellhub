@@ -1,0 +1,35 @@
+package agentd
+
+import (
+	"fmt"
+	"github.com/shellhub-io/shellhub/pkg/envs"
+	"os"
+	"path/filepath"
+)
+
+// WindowsDataDirectory is independent of the working directory and user profile.
+const WindowsDataDirectory = `C:\ProgramData\ShellHub`
+
+func platformEnvFilePath() string {
+	return filepath.Join(WindowsDataDirectory, "config.env")
+}
+
+func DefaultPrivateKeyPath() string {
+	return filepath.Join(WindowsDataDirectory, "device.key")
+}
+
+// LoadWindowsConfig applies the system config before Windows defaults, keeping
+// explicit environment settings authoritative over the config file.
+func LoadWindowsConfig() (*Config, error) {
+	applyEnvFileFallback(defaultEnvFilePath)
+	if _, set := os.LookupEnv(envPrefix + "PRIVATE_KEY"); !set {
+		if err := os.Setenv(envPrefix+"PRIVATE_KEY", DefaultPrivateKeyPath()); err != nil {
+			return nil, err
+		}
+	}
+	cfg, _, err := LoadConfigFromEnv(envs.OS())
+	if err != nil {
+		return nil, fmt.Errorf("invalid Windows configuration: %w", err)
+	}
+	return cfg, nil
+}

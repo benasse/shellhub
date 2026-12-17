@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package host defines authentication and sessions handles to SSH when it is running in host mode.
 //
 // Host mode means that the SSH's server runs in the host machine, using the host "/etc/passwd", "/etc/shadow",

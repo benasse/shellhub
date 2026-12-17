@@ -7,7 +7,6 @@ import (
 
 	gliderssh "github.com/gliderlabs/ssh"
 	"github.com/shellhub-io/shellhub/agent/server/modes"
-	"github.com/shellhub-io/shellhub/agent/server/modes/host"
 	log "github.com/sirupsen/logrus"
 	gossh "golang.org/x/crypto/ssh"
 )
@@ -102,20 +101,8 @@ func NewServer(mode modes.Mode, cfg *Config) *Server {
 		},
 	}
 
-	if _, ok := mode.(*host.Mode); ok {
-		server.sshd.PtyHandler = func(ctx gliderssh.Context, sess gliderssh.Session, pty gliderssh.Pty) (func() error, error) {
-			closer, err := gliderssh.AllocatePtyHandler(ctx, sess, pty)
-			if err != nil {
-				entry := log.WithError(err)
-				if hint := host.PtyFailureHint(err); hint != "" {
-					entry = entry.WithField("hint", hint)
-				}
-
-				entry.Error("failed to allocate a pty")
-			}
-
-			return closer, err
-		}
+	if allocator, ok := mode.(modes.TerminalAllocator); ok {
+		server.sshd.PtyHandler = allocator.AllocatePty
 	}
 
 	err := server.sshd.SetOption(gliderssh.HostKeyFile(cfg.PrivateKey))

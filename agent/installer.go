@@ -1,4 +1,4 @@
-//go:build installer
+//go:build (installer) && !windows
 
 package main
 
