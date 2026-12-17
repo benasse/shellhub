@@ -1,0 +1,243 @@
+---
+- name: Qualify Windows modules over the standard SSH connection
+  hosts: windows
+  gather_facts: false
+  vars:
+    qualification_root: 'C:\ProgramData\ShellHub-Ansible-Qualification-{{ phase6_run_id }}'
+    qualification_service: 'ShellHub-Ansible-{{ phase6_run_id }}'
+    qualification_registry: 'HKLM:\SOFTWARE\ShellHub-Ansible-{{ phase6_run_id }}'
+    qualification_owner: 'ShellHub Ansible qualification {{ phase6_run_id }}'
+  tasks:
+    - name: Validate explicit inputs
+      ansible.builtin.assert:
+        that:
+          - phase6_run_id is match('^[a-f0-9]{32}$')
+          - phase6_expected_username | length > 0
+          - phase6_payload_sha256 is match('^[a-f0-9]{64}$')
+          - phase6_payload | length > 0
+          - phase6_service_fixture | length > 0
+
+    - name: Verify the dedicated account
+      ansible.windows.win_whoami:
+      register: identity
+
+    - name: Require effective administrator identity
+      ansible.builtin.assert:
+        that:
+          - identity.account.account_name == phase6_expected_username
+          - identity.label.sid == 'S-1-16-12288'
+
+    - name: Refuse existing filesystem or service resources
+      ansible.windows.win_powershell:
+        script: |
+          param([string]$RunID)
+          $root = Join-Path $env:ProgramData ('ShellHub-Ansible-Qualification-' + $RunID)
+          if (Test-Path -LiteralPath $root) { throw 'Qualification directory already exists' }
+          if (Get-Service -Name ('ShellHub-Ansible-' + $RunID) -ErrorAction SilentlyContinue) { throw 'Qualification service already exists' }
+          $Ansible.Changed = $false
+        parameters:
+          RunID: '{{ phase6_run_id }}'
+
+    - name: Inspect isolated registry path
+      ansible.windows.win_reg_stat:
+        path: '{{ qualification_registry }}'
+      register: registry_before
+
+    - name: Refuse an existing registry key
+      ansible.builtin.assert:
+        that: not registry_before.exists
+
+    - name: Exercise only newly owned resources
+      block:
+        - name: Create the qualification directory and ownership marker
+          ansible.windows.win_powershell:
+            script: |
+              param([string]$RunID)
+              $root = Join-Path $env:ProgramData ('ShellHub-Ansible-Qualification-' + $RunID)
+              if (Test-Path -LiteralPath $root) { throw 'Qualification directory already exists' }
+              $null = New-Item -ItemType Directory -Path $root
+              [IO.File]::WriteAllText((Join-Path $root '.shellhub-qualification'), $RunID)
+            parameters:
+              RunID: '{{ phase6_run_id }}'
+
+        - name: Ping through the module bootstrap
+          ansible.windows.win_ping:
+
+        - name: Execute native command with Unicode and nonzero exit
+          ansible.windows.win_command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -NonInteractive
+              - -Command
+              - "[Console]::Out.Write('été 漢字 🙂'); [Console]::Error.Write('échec'); exit 7"
+          register: command
+          failed_when: false
+
+        - name: Verify module output streams and exit code
+          ansible.builtin.assert:
+            that:
+              - command.rc == 7
+              - command.stdout == 'été 漢字 🙂'
+              - command.stderr == 'échec'
+
+        - name: Exercise command stdin
+          ansible.windows.win_command:
+            argv:
+              - powershell.exe
+              - -NoProfile
+              - -NonInteractive
+              - -Command
+              - '[Console]::Out.Write([Console]::In.ReadToEnd())'
+            stdin: 'entrée UTF8 漢字'
+            output_encoding_override: utf-8
+          register: stdin_result
+
+        - name: Verify command stdin
+          ansible.builtin.assert:
+            that: "'entrée UTF8 漢字' in stdin_result.stdout"
+
+        - name: Execute a shell command
+          ansible.windows.win_shell: "Write-Output 'SHELL_été'; exit 9"
+          register: shell
+          failed_when: false
+
+        - name: Verify shell result
+          ansible.builtin.assert:
+            that:
+              - shell.rc == 9
+              - "'SHELL_été' in shell.stdout"
+
+        - name: Create Unicode directory with win_file
+          ansible.windows.win_file:
+            path: '{{ qualification_root }}\dossier été 漢字'
+            state: directory
+
+        - name: Copy binary payload with win_copy over SFTP
+          ansible.windows.win_copy:
+            src: '{{ phase6_payload }}'
+            dest: '{{ qualification_root }}\dossier été 漢字\binaire 🙂.bin'
+
+        - name: Inspect transferred payload
+          ansible.windows.win_stat:
+            path: '{{ qualification_root }}\dossier été 漢字\binaire 🙂.bin'
+            get_checksum: true
+            checksum_algorithm: sha256
+          register: copied
+
+        - name: Verify binary SHA256
+          ansible.builtin.assert:
+            that:
+              - copied.stat.checksum == phase6_payload_sha256
+
+        - name: Repeat win_copy to check idempotence
+          ansible.windows.win_copy:
+            src: '{{ phase6_payload }}'
+            dest: '{{ qualification_root }}\dossier été 漢字\binaire 🙂.bin'
+          register: copied_again
+
+        - name: Verify unchanged payload
+          ansible.builtin.assert:
+            that: not copied_again.changed
+
+        - name: Create isolated registry ownership marker
+          ansible.windows.win_regedit:
+            path: '{{ qualification_registry }}'
+            name: Owner
+            data: '{{ qualification_owner }}'
+            type: string
+
+        - name: Write registry DWORD
+          ansible.windows.win_regedit:
+            path: '{{ qualification_registry }}'
+            name: Value
+            data: 42
+            type: dword
+
+        - name: Read registry DWORD
+          ansible.windows.win_reg_stat:
+            path: '{{ qualification_registry }}'
+            name: Value
+          register: registry_value
+
+        - name: Verify registry DWORD
+          ansible.builtin.assert:
+            that: registry_value.value == 42
+
+        - name: Transfer the minimal service fixture
+          ansible.windows.win_copy:
+            src: '{{ phase6_service_fixture }}'
+            dest: '{{ qualification_root }}\service-fixture.exe'
+
+        - name: Create only the disposable virtual-account fixture
+          ansible.windows.win_service:
+            name: '{{ qualification_service }}'
+            display_name: '{{ qualification_service }}'
+            description: '{{ qualification_owner }}'
+            path: '"{{ qualification_root }}\service-fixture.exe" -name {{ qualification_service }}'
+            username: 'NT SERVICE\{{ qualification_service }}'
+            start_mode: manual
+            state: stopped
+
+        - name: Allow the unique fixture account to read and execute its files
+          ansible.windows.win_acl:
+            path: '{{ qualification_root }}'
+            user: 'NT SERVICE\{{ qualification_service }}'
+            rights: ReadAndExecute
+            type: allow
+            state: present
+            inherit: ContainerInherit,ObjectInherit
+
+        - name: Start the disposable service
+          ansible.windows.win_service:
+            name: '{{ qualification_service }}'
+            state: started
+
+        - name: Restart the disposable service
+          ansible.windows.win_service:
+            name: '{{ qualification_service }}'
+            state: restarted
+
+        - name: Stop the disposable service
+          ansible.windows.win_service:
+            name: '{{ qualification_service }}'
+            state: stopped
+
+      always:
+        - name: Inspect fixture before cleanup
+          ansible.windows.win_service_info:
+            name: '{{ qualification_service }}'
+          register: fixture_before_cleanup
+
+        - name: Verify service ownership before deletion
+          ansible.builtin.assert:
+            that: fixture_before_cleanup.services[0].description == qualification_owner
+          when: fixture_before_cleanup.exists
+
+        - name: Remove only the disposable service
+          ansible.windows.win_service:
+            name: '{{ qualification_service }}'
+            state: absent
+          when: fixture_before_cleanup.exists
+
+        - name: Remove only the isolated registry key
+          ansible.windows.win_regedit:
+            path: '{{ qualification_registry }}'
+            state: absent
+
+        - name: Validate canonical directory and marker before recursive removal
+          ansible.windows.win_powershell:
+            script: |
+              param([string]$RunID)
+              $expected = Join-Path $env:ProgramData ('ShellHub-Ansible-Qualification-' + $RunID)
+              $item = Get-Item -LiteralPath $expected
+              if ($item.FullName -ine $expected -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe qualification directory' }
+              if ([IO.File]::ReadAllText((Join-Path $expected '.shellhub-qualification')) -cne $RunID) { throw 'Qualification ownership mismatch' }
+              $Ansible.Changed = $false
+            parameters:
+              RunID: '{{ phase6_run_id }}'
+
+        - name: Remove only the verified qualification directory
+          ansible.windows.win_file:
+            path: '{{ qualification_root }}'
+            state: absent

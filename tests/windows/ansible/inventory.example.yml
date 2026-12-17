@@ -1,0 +1,16 @@
+---
+windows:
+  hosts:
+    windows01:
+      ansible_host: shellhub.example.com
+      ansible_user: shellhub-agent@namespace.windows01
+  vars:
+    ansible_connection: ssh
+    ansible_shell_type: powershell
+    ansible_ssh_transfer_method: sftp
+    ansible_ssh_private_key_file: ~/.ssh/shellhub_agent
+    ansible_ssh_common_args: >-
+      -o UserKnownHostsFile=~/.ssh/known_hosts_shellhub
+      -o StrictHostKeyChecking=yes
+      -o IdentitiesOnly=yes
+    ansible_remote_tmp: C:\ProgramData\ShellHub\ansible-tmp

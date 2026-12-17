@@ -1,0 +1,33 @@
+---
+- name: Qualify simultaneous Windows tasks with standard SSH multiplexing
+  hosts: windows
+  gather_facts: false
+  tasks:
+    - name: Run overlapping work in four independent processes
+      ansible.windows.win_powershell:
+        script: |
+          param([string]$Marker)
+          $start = [DateTime]::UtcNow.Ticks.ToString()
+          Start-Sleep -Seconds 4
+          $Ansible.Result = @{
+              marker = $Marker
+              pid = $PID
+              start_ticks = $start
+              end_ticks = [DateTime]::UtcNow.Ticks.ToString()
+          }
+          $Ansible.Changed = $false
+        parameters:
+          Marker: '{{ inventory_hostname }}'
+      register: parallel_result
+
+    - name: Verify that channel results did not cross
+      ansible.builtin.assert:
+        that: parallel_result.result.marker == inventory_hostname
+
+    - name: Require at least four distinct processes with a shared overlap
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts | length >= 4
+          - ansible_play_hosts | map('extract', hostvars, ['parallel_result', 'result', 'pid']) | unique | length == ansible_play_hosts | length
+          - (ansible_play_hosts | map('extract', hostvars, ['parallel_result', 'result', 'end_ticks']) | map('int') | min) > (ansible_play_hosts | map('extract', hostvars, ['parallel_result', 'result', 'start_ticks']) | map('int') | max)
+      run_once: true
