@@ -66,6 +66,10 @@ cosign verify-attestation \
 
 ## Verifying agent binaries
 
+For the Windows support extension in this repository, see the separate
+[Windows archive verification guide](docs/windows/releasing.md#verify-a-release).
+Its releases use the extension project's own signing identity.
+
 Each release publishes `checksums.txt` with the SHA-256 checksum of every file attached to it. The install script checks the agent binary against it before installing.
 
 The release also publishes `checksums.txt.sigstore.json`, a cosign bundle that signs `checksums.txt` with the same keyless flow as the images. To check the signature yourself, download both files and the binary from the release and run:

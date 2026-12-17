@@ -30,6 +30,8 @@ device dials out to the ShellHub server, and you reach the device through the se
 `scp`, `sftp` or the browser. The device needs no public IP or inbound port, whether it is a
 server, a cloud instance or an embedded Linux device in the field.
 
+This project adds [Windows support](docs/windows/README.md) to ShellHub through AI-assisted development.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-dark.png">
   <img src=".github/assets/screenshot-light.png" alt="The ShellHub console listing devices">
