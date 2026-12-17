@@ -34,9 +34,9 @@ try {
         if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) { throw 'Refusing an existing unmanaged service.' }
         if (Test-Path -LiteralPath $eventPath) { throw 'Refusing an existing unmanaged event source.' }
         foreach ($path in @($install, $data)) {
-            if ((Test-Path -LiteralPath $path) -and @(Get-ChildItem -LiteralPath $path -Force).Count) { throw 'Refusing a nonempty unmanaged directory.' }
+            if (Test-Path -LiteralPath $path) { throw 'Refusing an existing unmanaged directory, including an empty one.' }
         }
-        foreach ($path in @($install, $data)) { $null = New-Item -ItemType Directory -Path $path -Force; Set-DirectoryProtection $path }
+        foreach ($path in @($install, $data)) { New-ProtectedDirectory $path -Binary $source }
         $state = [pscustomobject]@{ Owner=$script:Owner; InstallID=[Guid]::NewGuid().ToString(); ServiceName=$ServiceName; Username=$Username; AccountSID=''; InstallDirectory=$install; DataDirectory=$data; CurrentSHA256=''; PreviousSHA256=''; EventSourceOwned=$false }
         Write-AtomicText (Join-Path $install '.shellhub-installation.json') (@{Owner=$script:Owner;InstallID=$state.InstallID} | ConvertTo-Json)
         Save-State $state

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/shellhub-io/shellhub/agent/pkg/agentd"
+	"github.com/shellhub-io/shellhub/agent/pkg/keygen"
 	"github.com/shellhub-io/shellhub/agent/server/modes/windowshost"
 	"github.com/shellhub-io/shellhub/pkg/api/client"
 	"github.com/shellhub-io/shellhub/pkg/models"
@@ -36,9 +37,17 @@ func main() {
 	configFile := flag.String("config-file", "", "absolute protected Windows service configuration")
 	right := flag.String("service-right", "", "installer helper: grant or revoke service logon")
 	account := flag.String("service-account", "", "installer helper: local account")
+	protectedDirectory := flag.String("create-protected-directory", "", "installer helper: exclusively create a protected local directory")
 	recovery := flag.String("service-recovery", "", "installer helper: enable or disable restart recovery")
 	eventAction := flag.String("event-source", "", "installer helper: install or remove event source")
 	flag.Parse()
+	if *protectedDirectory != "" {
+		if err := keygen.CreateInstallationDirectory(*protectedDirectory); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if !regexp.MustCompile("^[A-Za-z][A-Za-z0-9-]{0,63}$").MatchString(*serviceName) {
 		fmt.Fprintln(os.Stderr, "invalid service name")
 		os.Exit(1)
@@ -83,6 +92,9 @@ func main() {
 			*configFile = filepath.Join(agentd.WindowsDataDirectory, "config.env")
 		}
 		err := svc.Run(*serviceName, &windowsservice.Handler{Run: func(ctx context.Context, ready func()) error {
+			if err := keygen.ValidatePrivateFile(*configFile); err != nil {
+				return fmt.Errorf("unsafe service configuration: %w", err)
+			}
 			closeLog, err := windowsservice.ConfigureLogging(*serviceName, filepath.Join(filepath.Dir(*configFile), "agent.log"))
 			if err != nil {
 				return err

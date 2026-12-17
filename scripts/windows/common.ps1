@@ -10,8 +10,11 @@ function Assert-Name([string]$Name) {
 }
 function Assert-LocalPath([string]$Path) {
     if ($Path -notmatch '^[A-Za-z]:\\' -or $Path.IndexOfAny([char[]]@(34,13,10)) -ge 0) { throw 'An absolute local drive path is required.' }
+    if ($Path.Substring(2).Contains(':')) { throw 'Alternate data streams are not allowed in managed paths.' }
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
     if ($full.Length -le 3) { throw 'A drive root cannot be an installation directory.' }
+    $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot($full))
+    if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'Managed paths require a fixed local drive.' }
     $probe = $full
     while ($probe.Length -gt 3) {
         if (Test-Path -LiteralPath $probe) {
@@ -37,17 +40,55 @@ function Write-AtomicText([string]$Path, [string]$Text) {
     } finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp } }
 }
 function Save-State($State) { Write-AtomicText (Join-Path $State.DataDirectory 'installation.json') ($State | ConvertTo-Json -Depth 5) }
-function Set-DirectoryProtection([string]$Path) {
-    $acl = New-Object Security.AccessControl.DirectorySecurity
-    $acl.SetAccessRuleProtection($true, $false)
-    $inherit = [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'
-    foreach ($sid in @('S-1-5-18','S-1-5-32-544')) {
-        $identity = New-Object Security.Principal.SecurityIdentifier($sid)
-        $rule = New-Object Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, 'None', 'Allow')
-        $acl.AddAccessRule($rule)
+function Get-TrustedFilesystemSIDs {
+    # Local administrators already control the agent. Do not equate any other
+    # owner with a trusted owner merely because its current DACL looks safe:
+    # an owner (or an old WRITE_DAC handle) can restore access afterwards.
+    $trusted = @{'S-1-5-18'=$true; 'S-1-5-32-544'=$true}
+    $trusted[[Security.Principal.WindowsIdentity]::GetCurrent().User.Value] = $true
+    $trusted['S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'] = $true # TrustedInstaller
+    foreach ($member in @(Get-LocalGroupMember -SID 'S-1-5-32-544')) { $trusted[$member.SID.Value] = $true }
+    return $trusted
+}
+function Assert-ProtectedItem([string]$Path, [switch]$Ancestor, [switch]$Private) {
+    if (!$Ancestor -or $Path.Length -gt 3) { $null = Assert-LocalPath $Path }
+    $item = Get-Item -LiteralPath $Path -Force
+    $acl = Get-Acl -LiteralPath $Path
+    $raw = New-Object Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(),0)
+    if ($null -eq $raw.DiscretionaryAcl) { throw "Null filesystem DACL: $Path" }
+    foreach ($entry in $raw.DiscretionaryAcl) {
+        if ([int]$entry.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) { continue }
+        if ($entry.AceType -notin @([Security.AccessControl.AceType]::AccessAllowed,[Security.AccessControl.AceType]::AccessDenied)) { throw "Unsupported filesystem ACL entry: $Path" }
     }
-    $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')))
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    $trusted = Get-TrustedFilesystemSIDs
+    if (!$trusted.ContainsKey($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value)) { throw "Untrusted filesystem owner: $Path" }
+    $dangerous = [int64][Security.AccessControl.FileSystemRights]'ChangePermissions,TakeOwnership,Delete,DeleteSubdirectoriesAndFiles'
+    if (!$Ancestor) { $dangerous = $dangerous -bor [int64][Security.AccessControl.FileSystemRights]'WriteData,AppendData,WriteAttributes,WriteExtendedAttributes' }
+    if ($Private) { $dangerous = $dangerous -bor [int64][Security.AccessControl.FileSystemRights]::ReadData -bor 0x80000000L }
+    $dangerous = $dangerous -bor 0x40000000L -bor 0x10000000L
+    foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+        if ([int]$rule.PropagationFlags -band [int][Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if ($rule.AccessControlType -eq 'Allow' -and !$trusted.ContainsKey($rule.IdentityReference.Value) -and ([int64]$rule.FileSystemRights -band $dangerous)) { throw "Unsafe filesystem permissions: $Path" }
+    }
+}
+function Assert-TrustedAncestors([string]$Path) {
+    $parent = [IO.Path]::GetDirectoryName($Path)
+    while ($parent) {
+        if (!(Test-Path -LiteralPath $parent -PathType Container)) { throw "Parent directory must already exist: $parent" }
+        # A drive root is permitted as an ancestor, never as a managed target.
+        Assert-ProtectedItem $parent -Ancestor
+        if ($parent.Length -le 3) { break }
+        $parent = [IO.Path]::GetDirectoryName($parent)
+    }
+}
+function New-ProtectedDirectory([string]$Path, [string]$Binary) {
+    if (!$Binary) { throw "A verified agent binary is required to create a protected directory." }
+    $full = Assert-LocalPath $Path
+    Assert-TrustedAncestors $full
+    # The verified native helper uses CreateDirectoryW with its security
+    # descriptor at creation. No Add-Type compilation in an untrusted TEMP.
+    Invoke-AgentHelper $Binary @('-create-protected-directory',$full)
+    Assert-ProtectedItem $full
 }
 function Assert-Binary([string]$Path, [string]$SHA256) {
     if ($SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Supply the expected SHA256 from a trusted source.' }
@@ -67,7 +108,7 @@ function Assert-Binary([string]$Path, [string]$SHA256) {
 }
 function Invoke-AgentHelper([string]$Binary, [string[]]$Arguments) {
     & $Binary @Arguments
-    if ($LASTEXITCODE -ne 0) { throw 'Windows service helper failed.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Windows agent helper failed.' }
 }
 function Get-ServiceCommand($State) { return ('"' + (Join-Path $State.InstallDirectory 'shellhub-agent.exe') + '" -service -service-name "' + $State.ServiceName + '" -config-file "' + (Join-Path $State.DataDirectory 'config.env') + '"') }
 function Assert-ManagedAccount($State) {
@@ -85,11 +126,21 @@ function Assert-ManagedService($State) {
 }
 function Get-ManagedState([string]$DataDirectory, [string]$ServiceName) {
     $data = Assert-LocalPath $DataDirectory
+    Assert-TrustedAncestors $data
+    Assert-ProtectedItem $data
+    Assert-ProtectedItem (Join-Path $data 'installation.json') -Private
     $state = Get-Content -LiteralPath (Join-Path $data 'installation.json') -Raw | ConvertFrom-Json
     if ($state.Owner -ne $script:Owner -or $state.ServiceName -cne $ServiceName -or $state.DataDirectory -ine $data -or $state.InstallID -notmatch '^[0-9a-f-]{36}$') { throw 'Managed installation metadata mismatch.' }
     $install = Assert-LocalPath $state.InstallDirectory
+    Assert-TrustedAncestors $install
+    Assert-ProtectedItem $install
+    Assert-ProtectedItem (Join-Path $install '.shellhub-installation.json') -Private
     $marker = Get-Content -LiteralPath (Join-Path $install '.shellhub-installation.json') -Raw | ConvertFrom-Json
     if ($marker.Owner -ne $script:Owner -or $marker.InstallID -cne $state.InstallID) { throw 'Binary directory ownership mismatch.' }
+    foreach ($name in @('config.env','device.key','device.key.identity')) {
+        $file = Join-Path $data $name
+        if (Test-Path -LiteralPath $file) { Assert-ProtectedItem $file -Private }
+    }
     $null = Assert-ManagedAccount $state; $null = Assert-ManagedService $state
     return $state
 }

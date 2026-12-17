@@ -3,6 +3,7 @@ package agentd
 import (
 	"bufio"
 	"fmt"
+	"github.com/shellhub-io/shellhub/agent/pkg/keygen"
 	"github.com/shellhub-io/shellhub/pkg/envs"
 	"os"
 	"path/filepath"
@@ -14,6 +15,9 @@ import (
 func LoadWindowsServiceConfig(path string) (*Config, error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("service configuration path must be absolute")
+	}
+	if err := keygen.ValidatePrivateFile(path); err != nil {
+		return nil, fmt.Errorf("unsafe service configuration: %w", err)
 	}
 	f, err := os.Open(path)
 	if err != nil {

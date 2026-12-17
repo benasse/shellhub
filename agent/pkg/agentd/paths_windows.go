@@ -3,6 +3,7 @@ package agentd
 import (
 	"errors"
 	"fmt"
+	"github.com/shellhub-io/shellhub/agent/pkg/keygen"
 	"github.com/shellhub-io/shellhub/pkg/envs"
 	"net/url"
 	"os"
@@ -23,6 +24,13 @@ func DefaultPrivateKeyPath() string {
 // LoadWindowsConfig applies the system config before Windows defaults, keeping
 // explicit environment settings authoritative over the config file.
 func LoadWindowsConfig() (*Config, error) {
+	if _, err := os.Lstat(defaultEnvFilePath); err == nil {
+		if err := keygen.ValidatePrivateFile(defaultEnvFilePath); err != nil {
+			return nil, fmt.Errorf("unsafe Windows configuration: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	applyEnvFileFallback(defaultEnvFilePath)
 	if _, set := os.LookupEnv(envPrefix + "PRIVATE_KEY"); !set {
 		if err := os.Setenv(envPrefix+"PRIVATE_KEY", DefaultPrivateKeyPath()); err != nil {

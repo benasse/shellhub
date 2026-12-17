@@ -630,7 +630,7 @@ func (a *Agent) ensurePrivateKey() error {
 	}
 
 	err = keygen.EnsurePrivateKey(keyPath)
-	if errors.Is(err, keygen.ErrKeyPermissions) {
+	if errors.Is(err, keygen.ErrKeyPermissions) && runtime.GOOS != "windows" {
 		log.WithError(err).WithField("path", keyPath).
 			Warnf("the private key is not restricted to its owner; run: chmod 600 %s", keyPath)
 
