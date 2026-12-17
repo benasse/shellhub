@@ -11,6 +11,7 @@ import (
 	"github.com/shellhub-io/shellhub/agent/pkg/sysinfo"
 	"github.com/shellhub-io/shellhub/agent/server"
 	"github.com/shellhub-io/shellhub/agent/server/modes/keyauth"
+	"github.com/shellhub-io/shellhub/agent/server/modes/windowshost"
 	"github.com/shellhub-io/shellhub/pkg/api/client"
 	"github.com/shellhub-io/shellhub/pkg/models"
 	log "github.com/sirupsen/logrus"
@@ -24,6 +25,7 @@ type WindowsHostMode struct {
 	authorize   keyauth.Authorize
 	credentials func() (device, token string)
 	authTimeout time.Duration
+	sessions    *windowshost.Sessioner
 }
 
 func NewWindowsHostMode(username string) (*WindowsHostMode, error) {
@@ -41,8 +43,35 @@ func (*WindowsHostMode) GetInfo() (*Info, error) {
 	return &Info{ID: release.ID, Name: release.Name}, nil
 }
 
-func (*WindowsHostMode) DisableNetworkProxy() bool       { return true }
-func (*WindowsHostMode) AllowSessionRequest(string) bool { return false }
+func (*WindowsHostMode) DisableNetworkProxy() bool { return true }
+func (m *WindowsHostMode) AllowSessionRequest(request string) bool {
+	return m.sessions != nil && (request == server.RequestTypeShell || request == server.RequestTypeExec)
+}
+
+func (m *WindowsHostMode) EnableSessions() error {
+	sessions, err := windowshost.NewSessioner(m.username)
+	if err != nil {
+		return err
+	}
+	m.sessions = sessions
+	return nil
+}
+
+func (m *WindowsHostMode) AllocatePty(ctx gliderssh.Context, session gliderssh.Session, pty gliderssh.Pty) (func() error, error) {
+	if m.sessions == nil {
+		return nil, errWindowsSessionsUnavailable
+	}
+	if pty.Window.Width < 1 {
+		pty.Window.Width = 80
+	}
+	if pty.Window.Height < 1 {
+		pty.Window.Height = 24
+	}
+	if pty.Window.Width > 32767 || pty.Window.Height > 32767 {
+		return nil, errors.New("Windows terminal dimensions exceed the supported range")
+	}
+	return gliderssh.AllocatePtyHandler(ctx, session, pty)
+}
 
 func (m *WindowsHostMode) Serve(agent *Agent) {
 	m.authorize = func(ctx context.Context, req *models.PublicKeyAuthRequest, token string) (*models.PublicKeyAuthResponse, error) {
@@ -82,10 +111,25 @@ func (m *WindowsHostMode) PublicKey(ctx gliderssh.Context, username string, key 
 	return true
 }
 
-var errWindowsSessionsUnavailable = errors.New("Windows command execution is not yet available")
+var errWindowsSessionsUnavailable = errors.New("Windows sessions require the configured dedicated process identity")
 
-func (*WindowsHostMode) Shell(gliderssh.Session) error   { return errWindowsSessionsUnavailable }
-func (*WindowsHostMode) Heredoc(gliderssh.Session) error { return errWindowsSessionsUnavailable }
-func (*WindowsHostMode) Exec(gliderssh.Session) error    { return errWindowsSessionsUnavailable }
+func (m *WindowsHostMode) Shell(session gliderssh.Session) error {
+	if m.sessions == nil {
+		return errWindowsSessionsUnavailable
+	}
+	return m.sessions.Shell(session)
+}
+func (m *WindowsHostMode) Heredoc(session gliderssh.Session) error {
+	if m.sessions == nil {
+		return errWindowsSessionsUnavailable
+	}
+	return m.sessions.Heredoc(session)
+}
+func (m *WindowsHostMode) Exec(session gliderssh.Session) error {
+	if m.sessions == nil {
+		return errWindowsSessionsUnavailable
+	}
+	return m.sessions.Exec(session)
+}
 
 var _ Mode = (*WindowsHostMode)(nil)

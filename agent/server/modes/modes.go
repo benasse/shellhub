@@ -3,6 +3,11 @@ package modes
 
 import gliderssh "github.com/gliderlabs/ssh"
 
+// PtyInterruptKey carries a per-channel terminal interrupt callback. A channel
+// adapter can turn an ETX input byte into a console event without touching any
+// other session's console or the agent's own console attachment.
+type PtyInterruptKey struct{}
+
 // Mode defines the SSH's server mode type.
 type Mode interface {
 	Authenticator

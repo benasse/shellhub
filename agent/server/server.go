@@ -186,6 +186,9 @@ func (s *Server) sessionRequestCallback(session gliderssh.Session, requestType s
 type keepAliveStartedKey struct{}
 
 func (s *Server) startKeepAliveOnce(connCtx gliderssh.Context) {
+	if local, ok := connCtx.(interface{ ConnectionContext() gliderssh.Context }); ok {
+		connCtx = local.ConnectionContext()
+	}
 	connCtx.Lock()
 	defer connCtx.Unlock()
 

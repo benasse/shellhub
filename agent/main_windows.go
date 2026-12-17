@@ -10,16 +10,25 @@ import (
 	"time"
 
 	"github.com/shellhub-io/shellhub/agent/pkg/agentd"
+	"github.com/shellhub-io/shellhub/agent/server/modes/windowshost"
 	"github.com/shellhub-io/shellhub/pkg/api/client"
 	"github.com/shellhub-io/shellhub/pkg/models"
 	log "github.com/sirupsen/logrus"
 )
 
 func main() {
+	consolePID := flag.Uint(windowshost.ConsoleInterruptFlag, 0, "internal helper: signal the specified session console")
 	check := flag.Bool("registration-check", false, "authorize, report enrollment and exit without serving SSH")
 	timeout := flag.Duration("timeout", 45*time.Second, "authorization deadline for registration-check")
 	version := flag.Bool("version", false, "print build version")
 	flag.Parse()
+	if *consolePID != 0 {
+		if err := windowshost.InterruptConsole(uint32(*consolePID)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *version {
 		fmt.Println("ShellHub Agent Windows", AgentVersion)
 		return
@@ -52,6 +61,9 @@ func runWindows(check bool, timeout time.Duration) error {
 		if err != nil {
 			return err
 		}
+		if err := mode.EnableSessions(); err != nil {
+			return fmt.Errorf("prepare dedicated Windows sessions: %w", err)
+		}
 	}
 	ag, err := agentd.NewAgentWithConfig(cfg, mode)
 	if err != nil {
@@ -76,7 +88,7 @@ func runWindows(check bool, timeout time.Duration) error {
 	if check {
 		return nil
 	}
-	log.Info("Starting outbound transport; Windows command execution is not yet available")
+	log.Info("Starting outbound transport with dedicated Windows PowerShell sessions")
 	return ag.Listen(ctx)
 }
 
