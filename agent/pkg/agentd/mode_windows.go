@@ -19,7 +19,7 @@ import (
 )
 
 // WindowsHostMode uses a configured local login and fresh API authorization.
-// Command execution remains unavailable until the Windows session phase.
+// Sessions run under the configured dedicated process identity.
 type WindowsHostMode struct {
 	username    string
 	authorize   keyauth.Authorize
@@ -45,7 +45,7 @@ func (*WindowsHostMode) GetInfo() (*Info, error) {
 
 func (*WindowsHostMode) DisableNetworkProxy() bool { return true }
 func (m *WindowsHostMode) AllowSessionRequest(request string) bool {
-	return m.sessions != nil && (request == server.RequestTypeShell || request == server.RequestTypeExec)
+	return m.sessions != nil && (request == server.RequestTypeShell || request == server.RequestTypeExec || request == server.RequestTypeSubsystem)
 }
 
 func (m *WindowsHostMode) EnableSessions() error {
@@ -133,3 +133,10 @@ func (m *WindowsHostMode) Exec(session gliderssh.Session) error {
 }
 
 var _ Mode = (*WindowsHostMode)(nil)
+
+func (m *WindowsHostMode) SFTP(session gliderssh.Session) error {
+	if m.sessions == nil {
+		return errWindowsSessionsUnavailable
+	}
+	return m.sessions.SFTP(session)
+}

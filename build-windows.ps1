@@ -1,7 +1,7 @@
 param(
     [switch]$UseWSL,
     [string]$Distribution = 'Debian',
-    [string]$Version = '1.0.0-phase3'
+    [string]$Version = '1.0.0-phase4'
 )
 
 $ErrorActionPreference = 'Stop'

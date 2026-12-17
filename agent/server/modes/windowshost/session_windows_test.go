@@ -54,7 +54,9 @@ func (m *testMode) PublicKey(_ gliderssh.Context, name string, key gliderssh.Pub
 func (*testMode) AllocatePty(ctx gliderssh.Context, session gliderssh.Session, pty gliderssh.Pty) (func() error, error) {
 	return gliderssh.AllocatePtyHandler(ctx, session, pty)
 }
-func (*testMode) AllowSessionRequest(kind string) bool { return kind == "exec" || kind == "shell" }
+func (*testMode) AllowSessionRequest(kind string) bool {
+	return kind == "exec" || kind == "shell" || kind == "subsystem"
+}
 
 func fixture(t *testing.T) (*gossh.Client, string) {
 	t.Helper()

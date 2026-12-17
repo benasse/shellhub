@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"github.com/shellhub-io/shellhub/agent/server/modes"
 	"path/filepath"
 	"testing"
 )
@@ -14,8 +13,8 @@ func TestWindowsUnconfiguredModeRefusesRemoteAccess(t *testing.T) {
 	if !networkProxyDisabled(mode) {
 		t.Fatal("Windows network proxy enabled")
 	}
-	if _, ok := any(mode).(modes.Subsystemer); ok {
-		t.Fatal("phase 1 advertises SFTP")
+	if mode.AllowSessionRequest("subsystem") || mode.SFTP(nil) == nil {
+		t.Fatal("unconfigured Windows mode accepted SFTP")
 	}
 	if mode.Shell(nil) == nil || mode.Exec(nil) == nil || mode.Heredoc(nil) == nil {
 		t.Fatal("phase 1 accepted a shell")
