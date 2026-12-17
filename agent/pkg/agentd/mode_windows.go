@@ -78,10 +78,17 @@ func (m *WindowsHostMode) Serve(agent *Agent) {
 		return client.AuthPublicKeyWithContext(ctx, agent.cli, req, token)
 	}
 	m.credentials = func() (string, string) { auth := agent.auth(); return auth.Name, auth.Token }
-	agent.server = server.NewServer(m, &server.Config{
-		PrivateKey: agent.config.PrivateKey, KeepAliveInterval: agent.config.KeepAliveInterval,
-		Features: server.NoFeature, PublicKeyOnly: true, DisableForwarding: true,
-	})
+	agent.server = server.NewServer(m, windowsSSHServerConfig(agent.config))
+}
+
+// windowsSSHServerConfig keeps session restrictions separate from direct-tcpip.
+// Both OpenSSH -L and -D use direct-tcpip; destinations are reached as the
+// dedicated service account, subject to the host network and firewall policy.
+func windowsSSHServerConfig(cfg *Config) *server.Config {
+	return &server.Config{
+		PrivateKey: cfg.PrivateKey, KeepAliveInterval: cfg.KeepAliveInterval,
+		Features: server.LocalPortForwardFeature, PublicKeyOnly: true, RestrictSessions: true,
+	}
 }
 
 func (*WindowsHostMode) Password(gliderssh.Context, string, string) bool { return false }

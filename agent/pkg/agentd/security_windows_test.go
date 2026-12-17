@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -101,8 +102,7 @@ func newSecurityFixture(t *testing.T) *securityFixture {
 		t.Fatal(err)
 	}
 	f.hostKey = hostSigner.PublicKey()
-	sshd := server.NewServer(f.mode, &server.Config{PrivateKey: keyPath, PublicKeyOnly: true, DisableForwarding: true,
-		Features: server.LocalPortForwardFeature | server.ReversePortForwardFeature})
+	sshd := server.NewServer(f.mode, windowsSSHServerConfig(&Config{PrivateKey: keyPath, KeepAliveInterval: 1}))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,46 @@ func TestWindowsSecurityRejectsInvalidTLSCertificate(t *testing.T) {
 	}
 }
 
-func TestWindowsSecurityRejectsAllForwarding(t *testing.T) {
+func TestWindowsSecurityAllowsTCPForwarding(t *testing.T) {
+	f := newSecurityFixture(t)
+	client := f.connect(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		data, err := io.ReadAll(conn)
+		if err == nil {
+			_, _ = conn.Write(data)
+		}
+	}()
+	// Resolve the target name on Windows, not at the SSH client.
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	conn, err := client.Dial("tcp", net.JoinHostPort("localhost", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("Windows TCP été\x00\xff")); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.(interface{ CloseWrite() error }).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(conn)
+	if err != nil || string(data) != "Windows TCP été\x00\xff" {
+		t.Fatalf("reply after EOF: %q, %v", data, err)
+	}
+}
+
+func TestWindowsSecurityRejectsUnsupportedForwarding(t *testing.T) {
 	f := newSecurityFixture(t)
 	conn := f.connect(t)
 	session, err := conn.NewSession()
@@ -253,10 +292,7 @@ func TestWindowsSecurityRejectsAllForwarding(t *testing.T) {
 			t.Fatalf("request %s: accepted=%v err=%v", request, ok, err)
 		}
 	}
-	if forwarded, err := conn.Dial("tcp", "127.0.0.1:65534"); err == nil {
-		_ = forwarded.Close()
-		t.Fatal("local TCP forwarding accepted")
-	}
+
 	for _, request := range []string{"tcpip-forward", "cancel-tcpip-forward", "streamlocal-forward@openssh.com", "cancel-streamlocal-forward@openssh.com"} {
 		ok, _, err := conn.SendRequest(request, true, gossh.Marshal(struct {
 			Address string

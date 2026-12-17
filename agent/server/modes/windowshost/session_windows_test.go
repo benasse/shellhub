@@ -90,7 +90,7 @@ func fixture(t *testing.T) (*gossh.Client, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sshd := server.NewServer(&testMode{Sessioner: sessions, key: signer.PublicKey()}, &server.Config{PrivateKey: keyPath, PublicKeyOnly: true, DisableForwarding: true})
+	sshd := server.NewServer(&testMode{Sessioner: sessions, key: signer.PublicKey()}, &server.Config{PrivateKey: keyPath, PublicKeyOnly: true, RestrictSessions: true, Features: server.LocalPortForwardFeature})
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -24,9 +24,9 @@ type Server struct {
 	ContainerID       string
 	keepAliveInterval uint32
 
-	mode              modes.Mode
-	Sessions          sync.Map
-	disableForwarding bool
+	mode             modes.Mode
+	Sessions         sync.Map
+	restrictSessions bool
 }
 
 // SSH channels supported by the SSH server.
@@ -78,6 +78,9 @@ type Config struct {
 	PublicKeyOnly bool
 	// DisableForwarding rejects agent, network and socket forwarding requests.
 	DisableForwarding bool
+	// RestrictSessions isolates channel state and rejects SSH agent and X11 requests,
+	// independently of the TCP forwarding features. Used by the Windows host mode.
+	RestrictSessions bool
 }
 
 // NewServer creates a new server SSH agent server.
@@ -86,7 +89,7 @@ func NewServer(mode modes.Mode, cfg *Config) *Server {
 		mode:              mode,
 		keepAliveInterval: max(cfg.KeepAliveInterval, 1),
 		Sessions:          sync.Map{},
-		disableForwarding: cfg.DisableForwarding,
+		restrictSessions:  cfg.DisableForwarding || cfg.RestrictSessions,
 	}
 
 	server.sshd = &gliderssh.Server{
@@ -109,9 +112,12 @@ func NewServer(mode modes.Mode, cfg *Config) *Server {
 	if cfg.PublicKeyOnly {
 		server.sshd.PasswordHandler = nil
 	}
-	if cfg.DisableForwarding {
-		server.sshd.ChannelHandlers = map[string]gliderssh.ChannelHandler{ChannelSession: restrictedSessionHandler}
+	if server.restrictSessions {
+		server.sshd.ChannelHandlers[ChannelSession] = restrictedSessionHandler
 		server.sshd.RequestHandlers = map[string]gliderssh.RequestHandler{}
+	}
+	if cfg.DisableForwarding {
+		delete(server.sshd.ChannelHandlers, ChannelDirectTcpip)
 	}
 
 	if allocator, ok := mode.(modes.TerminalAllocator); ok {

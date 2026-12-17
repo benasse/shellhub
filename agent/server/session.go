@@ -56,7 +56,7 @@ func (s *Server) sessionHandler(session gliderssh.Session) {
 	log.Info("New session request")
 
 	if gliderssh.AgentRequested(session) {
-		if s.disableForwarding {
+		if s.restrictSessions {
 			_ = session.Exit(1)
 			return
 		}
