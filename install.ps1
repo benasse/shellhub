@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][string]$ServerAddress,
     [Parameter(Mandatory)][Guid]$TenantID,
     [string]$Username = 'shellhub-agent',
-    [string]$BinaryPath = (Join-Path $PSScriptRoot 'shellhub-agent.exe'),
+    [string]$BinaryPath = '',
     [Parameter(Mandatory)][string]$SHA256,
     [string]$ServiceName = 'ShellHubAgent',
     [string]$InstallDirectory = 'C:\Program Files\ShellHub',
@@ -14,6 +14,7 @@ param(
     [switch]$NoStart
 )
 . "$PSScriptRoot\scripts\windows\common.ps1"
+if (!$BinaryPath) { $BinaryPath = Join-Path $PSScriptRoot 'shellhub-agent.exe' }
 $lock = Enter-InstallationLock $ServiceName
 try {
     $uri = $null

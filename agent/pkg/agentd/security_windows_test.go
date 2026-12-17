@@ -177,6 +177,48 @@ func TestWindowsSecurityRevocationPreservesEstablishedSession(t *testing.T) {
 	}
 }
 
+func TestWindowsSecurityPasswordAndPublicKey(t *testing.T) {
+	f := newSecurityFixture(t)
+	var calls atomic.Int32
+	f.mode.password = func(password string) bool { calls.Add(1); return password == "local-Windows-test-secret" }
+	conn, err := f.dial("shellhub-admin", gossh.Password("local-Windows-test-secret"))
+	if err != nil {
+		t.Fatal("password method not offered or rejected:", err)
+	}
+	conn.Close()
+	_ = f.connect(t) // the same SSH server still offers publickey
+	for _, tc := range []struct{ user, password string }{
+		{"shellhub-admin", "wrong"}, {"other", "local-Windows-test-secret"}, {`\.\shellhub-admin`, "local-Windows-test-secret"},
+		{`DOMAIN\shellhub-admin`, "local-Windows-test-secret"}, {"agent@example.test", "local-Windows-test-secret"},
+		{"SHELLHUB-ADMIN", "local-Windows-test-secret"}, {"shellhub-admin", ""}, {"shellhub-admin", "bad\x00secret"},
+	} {
+		before := calls.Load()
+		if denied, err := f.dial(tc.user, gossh.Password(tc.password)); err == nil {
+			denied.Close()
+			t.Fatal("unauthorized password login accepted")
+		}
+		if (tc.user != "shellhub-admin" || tc.password == "" || tc.password == "bad\x00secret") && calls.Load() != before {
+			t.Fatal("rejected username/input reached password verifier")
+		}
+	}
+	// Key revocation is independent: password authentication does not consult
+	// the public-key API and remains available with a valid local password.
+	f.active.Store(false)
+	if denied, err := f.dial("shellhub-admin", gossh.PublicKeys(f.signer)); err == nil {
+		denied.Close()
+		t.Fatal("revoked key accepted")
+	}
+	before := f.calls.Load()
+	conn, err = f.dial("shellhub-admin", gossh.Password("local-Windows-test-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if f.calls.Load() != before {
+		t.Fatal("password authentication consulted key API")
+	}
+}
+
 func TestWindowsSecurityRejectsUnknownKeyAndForgedSignature(t *testing.T) {
 	f := newSecurityFixture(t)
 	other, err := rsa.GenerateKey(rand.Reader, 2048)

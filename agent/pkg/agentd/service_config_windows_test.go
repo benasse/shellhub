@@ -26,6 +26,18 @@ func TestWindowsServiceConfigIgnoresAmbientSettings(t *testing.T) {
 		t.Fatalf("cfg=%+v err=%v", cfg, e)
 	}
 }
+
+func TestWindowsServiceConfigRejectsStaticPasswords(t *testing.T) {
+	for _, key := range []string{"SHELLHUB_SINGLE_USER_PASSWORD", "SHELLHUB_SIMPLE_USER_PASSWORD"} {
+		path, text := serviceConfig(t)
+		if err := os.WriteFile(path, []byte(text+key+"=obsolete\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadWindowsServiceConfig(path); err == nil || !strings.Contains(err.Error(), "local Windows account password") {
+			t.Fatalf("static password setting did not produce the migration message: %v", err)
+		}
+	}
+}
 func TestWindowsServiceConfigRejectsAmbiguousAndUnsafeFiles(t *testing.T) {
 	for _, change := range []func(string) string{func(s string) string { return s + "SHELLHUB_WINDOWS_USERNAME=other\n" }, func(s string) string { return s + "PATH=C:\\unsafe\n" }, func(s string) string {
 		return strings.Replace(s, "https://shellhub.example.com", "http://shellhub.example.com", 1)

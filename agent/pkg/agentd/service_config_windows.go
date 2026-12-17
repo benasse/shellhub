@@ -33,6 +33,9 @@ func LoadWindowsServiceConfig(path string) (*Config, error) {
 			continue
 		}
 		key, value, ok := strings.Cut(line, "=")
+		if key == "SHELLHUB_SINGLE_USER_PASSWORD" || key == "SHELLHUB_SIMPLE_USER_PASSWORD" {
+			return nil, fmt.Errorf("static ShellHub passwords are unsupported on Windows; use the configured local Windows account password")
+		}
 		if !ok || !allowed[strings.TrimPrefix(key, envPrefix)] || !strings.HasPrefix(key, envPrefix) {
 			return nil, fmt.Errorf("unsupported service configuration entry")
 		}

@@ -419,7 +419,6 @@ func TestWindowsSessionJobKillsDescendantsOnChannelDisconnect(t *testing.T) {
 	if err != nil || status != windows.WAIT_OBJECT_0 {
 		t.Fatalf("child %d survived channel disconnect: status=%d err=%v", pid, status, err)
 	}
-	// The underlying SSH connection remains usable after that single channel closes.
 	if _, err := newSession(t, client).Output("Write-Output 'still-connected'"); err != nil {
 		t.Fatal(err)
 	}

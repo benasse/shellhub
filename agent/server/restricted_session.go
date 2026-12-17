@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The fork shares the connection context across channels. Session-specific
-// state and cancellation must remain local when several Windows shells coexist.
 type channelContext struct {
 	gliderssh.Context
 	lifetime context.Context
@@ -32,8 +30,6 @@ func (c *channelContext) Lock()                                { c.mu.Lock() }
 func (c *channelContext) Unlock()                              { c.mu.Unlock() }
 func (c *channelContext) ConnectionContext() gliderssh.Context { return c.Context }
 
-// The pinned fork accepts auth-agent-req unconditionally. Filter that request
-// before its default session handler, without modifying or replacing the fork.
 type restrictedChannel struct {
 	gossh.NewChannel
 	ctx gliderssh.Context

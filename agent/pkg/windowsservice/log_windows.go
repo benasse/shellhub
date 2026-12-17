@@ -16,6 +16,7 @@ type RotatingLog struct {
 	size int64
 }
 
+// OpenLog opens an append-only log with one rotating backup.
 func OpenLog(path string) (*RotatingLog, error) { r := &RotatingLog{path: path}; return r, r.open() }
 func (r *RotatingLog) open() error {
 	f, e := os.OpenFile(r.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
@@ -31,6 +32,8 @@ func (r *RotatingLog) open() error {
 	r.size = info.Size()
 	return nil
 }
+
+// Write appends data and rotates the log when it exceeds 8 MiB.
 func (r *RotatingLog) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -56,6 +59,8 @@ func (r *RotatingLog) Write(p []byte) (int, error) {
 	r.size += int64(n)
 	return n, e
 }
+
+// Close closes the active log file.
 func (r *RotatingLog) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -67,11 +72,15 @@ func (r *RotatingLog) Close() error {
 	return e
 }
 
+// EventHook forwards agent log entries to the Windows event log.
 type EventHook struct{ Log *eventlog.Log }
 
+// Levels returns the log levels forwarded to the Windows event log.
 func (h EventHook) Levels() []logrus.Level {
 	return []logrus.Level{logrus.PanicLevel, logrus.FatalLevel, logrus.ErrorLevel, logrus.WarnLevel, logrus.InfoLevel}
 }
+
+// Fire writes a bounded log entry with the corresponding Windows event severity.
 func (h EventHook) Fire(entry *logrus.Entry) error {
 	text, e := entry.String()
 	if e != nil {
@@ -90,6 +99,8 @@ func (h EventHook) Fire(entry *logrus.Entry) error {
 		return h.Log.Info(1, text)
 	}
 }
+
+// ConfigureLogging enables file and event logging and returns a cleanup function.
 func ConfigureLogging(source, path string) (func(), error) {
 	events, e := eventlog.Open(source)
 	if e != nil {

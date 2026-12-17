@@ -11,8 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Every command starts suspended, joins its job, and only then executes. This
-// prevents a fast child from escaping between CreateProcess and job assignment.
 type processJob struct {
 	mu      sync.Mutex
 	job     windows.Handle
@@ -59,9 +57,6 @@ func startInJob(cmd *exec.Cmd, pty *gliderssh.Pty) (_ *processJob, err error) {
 	return p, nil
 }
 
-// The ConPTY dependency closes the initial thread handle after creation. Its
-// suspended process has not executed user code; recover that thread to resume
-// only after the job is in place, using documented Toolhelp APIs.
 func resumeInitialThread(pid uint32) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {

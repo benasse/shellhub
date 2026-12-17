@@ -16,6 +16,7 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
+// Authorize requests a signed SSH authorization statement from ShellHub.
 type Authorize func(context.Context, *models.PublicKeyAuthRequest, string) (*models.PublicKeyAuthResponse, error)
 
 // Verify makes a fresh API request for every authentication. MD5 identifies the

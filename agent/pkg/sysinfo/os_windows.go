@@ -18,7 +18,6 @@ func WindowsRelease() (*OSRelease, error) {
 	if product, _, err := key.GetStringValue("ProductName"); err == nil {
 		name = product
 	}
-	// Some Windows 11 installations retain a Windows 10 ProductName.
 	if version.ProductType == 1 /* VER_NT_WORKSTATION */ && version.BuildNumber >= 22000 {
 		name = "Windows 11"
 	}

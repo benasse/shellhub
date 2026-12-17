@@ -21,8 +21,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Sessioner runs SSH sessions under the dedicated local Windows identity.
 type Sessioner struct{ username, profile, shell string }
 
+// NewSessioner validates the dedicated local account and its PowerShell environment.
 func NewSessioner(username string) (*Sessioner, error) {
 	profile, err := sessionIdentity(username)
 	if err != nil {
@@ -66,9 +68,14 @@ func commandScript(raw string, stdinScript, console bool) string {
 	return script + "& ([ScriptBlock]::Create($code)); $ok = $?; if ($null -ne $global:LASTEXITCODE) { exit $global:LASTEXITCODE }; if (-not $ok) { exit 1 }; exit 0"
 }
 
-func (s *Sessioner) Shell(session gliderssh.Session) error   { return s.run(session, true) }
+// Shell runs an interactive terminal or reads a script from standard input.
+func (s *Sessioner) Shell(session gliderssh.Session) error { return s.run(session, true) }
+
+// Heredoc runs a PowerShell script received on standard input.
 func (s *Sessioner) Heredoc(session gliderssh.Session) error { return s.run(session, true) }
-func (s *Sessioner) Exec(session gliderssh.Session) error    { return s.run(session, false) }
+
+// Exec runs the SSH command with separate standard output and error streams.
+func (s *Sessioner) Exec(session gliderssh.Session) error { return s.run(session, false) }
 
 func (s *Sessioner) environment() ([]string, error) {
 	temp := filepath.Join(s.profile, `AppData\Local\Temp`)
@@ -92,8 +99,6 @@ func (s *Sessioner) run(session gliderssh.Session, shell bool) error {
 		_ = session.Exit(1)
 		return errors.New("Windows session login mismatch")
 	}
-	// Recheck before every command, including an embedding program that changes
-	// its token after startup. Do not impersonate a different account.
 	if _, err := sessionIdentity(s.username); err != nil {
 		_ = session.Exit(1)
 		return err
@@ -199,8 +204,6 @@ func (s *Sessioner) run(session gliderssh.Session, shell bool) error {
 		}
 	}()
 	code, waitErr := job.wait()
-	// Kill descendants even when the main command exits normally, so inherited
-	// pipe or console handles cannot keep the session or background jobs alive.
 	_ = job.kill(1)
 	if terminal == nil {
 		_ = cmd.Wait()

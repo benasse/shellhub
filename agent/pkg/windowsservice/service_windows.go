@@ -13,8 +13,10 @@ import (
 // Network enrollment is deliberately allowed to retry while the service runs.
 type Runner func(context.Context, func()) error
 
+// Handler reports agent lifecycle changes to the Windows Service Control Manager.
 type Handler struct{ Run Runner }
 
+// Execute runs the agent and handles service stop, shutdown and status requests.
 func (h *Handler) Execute(_ []string, requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -39,7 +41,6 @@ func (h *Handler) Execute(_ []string, requests <-chan svc.ChangeRequest, changes
 			if stopping && (err == nil || errors.Is(err, context.Canceled)) {
 				return false, 0
 			}
-			// An unexpected return (including nil) must trigger configured recovery.
 			return true, 1
 		case request, ok := <-requests:
 			if !ok {

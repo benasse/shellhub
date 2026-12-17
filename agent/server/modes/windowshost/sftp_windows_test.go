@@ -35,8 +35,6 @@ func TestWindowsSFTPRejectsTerminalAndUnknownSubsystem(t *testing.T) {
 	if err := session.RequestSubsystem("sftp"); err != nil {
 		t.Fatal(err)
 	}
-	// x/crypto/ssh.Session.Wait does not support RequestSubsystem alone.
-	// A refused SFTP channel must close promptly without sending its version.
 	closed := make(chan error, 1)
 	go func() {
 		data, err := io.ReadAll(output)
@@ -132,7 +130,6 @@ func TestWindowsSFTPFilesAndPaths(t *testing.T) {
 	if err := client.RemoveDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
-	// Relative paths must start in this account's profile, without os.Chdir.
 	rel := fmt.Sprintf("shellhub-sftp-test-%d", time.Now().UnixNano())
 	if err := client.Mkdir(rel); err != nil {
 		t.Fatal(err)
@@ -187,7 +184,6 @@ func TestWindowsSFTPLargeTransferAndParallelChannels(t *testing.T) {
 	if err != nil || n != 64*1024*1024 || !bytes.Equal(got.Sum(nil), want.Sum(nil)) {
 		t.Fatalf("64 MiB SHA256 mismatch: bytes=%d error=%v", n, err)
 	}
-	// Closing one subsystem must not cancel another channel on the connection.
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -222,8 +218,6 @@ func TestWindowsSFTPEnforcesNTFS(t *testing.T) {
 	if err := windows.SetNamedSecurityInfo(file, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
 		t.Fatal(err)
 	}
-	// The native operation and the SFTP operation must both refuse access,
-	// despite membership in Administrators. No ACL bypass or ownership takeover.
 	if f, err := os.Open(file); err == nil {
 		f.Close()
 		t.Fatal("native ACL unexpectedly permits reading")
@@ -245,9 +239,6 @@ func TestWindowsSFTPEnforcesNTFS(t *testing.T) {
 }
 
 func sftpAccessDenied(err error) bool {
-	// pkg/sftp v1.13.13 maps Windows ERROR_ACCESS_DENIED to SSH_FX_FAILURE,
-	// rather than SSH_FX_PERMISSION_DENIED. The native ACL check above verifies
-	// the cause independently; either wire status must refuse the operation.
 	var status *sftp.StatusError
 	return os.IsPermission(err) || errors.As(err, &status) && status.FxCode() == sftp.ErrSSHFxFailure
 }

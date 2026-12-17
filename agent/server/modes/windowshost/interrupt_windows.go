@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// ConsoleInterruptFlag selects the isolated console interrupt helper.
 const ConsoleInterruptFlag = "windowshost-console-interrupt"
 
 // InterruptConsole runs in a short-lived copy of the same executable. Console

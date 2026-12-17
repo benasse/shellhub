@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Minimal version of the stock bootstrap framing: first JSON object, four NULs,
-// then the remaining input records passed to the actual script.
 const ansibleFraming = "$codeJson = foreach ($in in $input) { if ([string]::Equals($in, \"`0`0`0`0\")) { break }; $in }; $code = ConvertFrom-Json -InputObject $codeJson; $input | & ([ScriptBlock]::Create($code.script));"
 
 func ansibleCommand(script string) string {

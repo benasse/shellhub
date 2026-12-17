@@ -147,7 +147,7 @@ func runWindowsContext(ctx context.Context, check bool, timeout time.Duration, c
 		return errors.New("SHELLHUB_TENANT_ID or provisioning key is required")
 	}
 	if cfg.SingleUserPassword != "" || cfg.SimpleUserPassword != "" {
-		return errors.New("password authentication is unsupported on Windows")
+		return errors.New("SHELLHUB_SINGLE_USER_PASSWORD and SHELLHUB_SIMPLE_USER_PASSWORD are unsupported on Windows; use the configured local Windows account password")
 	}
 	mode := new(agentd.WindowsHostMode)
 	if !check {

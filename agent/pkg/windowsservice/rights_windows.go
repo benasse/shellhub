@@ -18,6 +18,7 @@ type objectAttributes struct {
 	SecurityQualityOfService uintptr
 }
 
+// SetServiceLogonRight grants or removes the account service logon right.
 func SetServiceLogonRight(account string, remove bool) error {
 	sid, _, _, err := windows.LookupSID(".", account)
 	if err != nil {
@@ -52,8 +53,6 @@ func SetServiceLogonRight(account string, remove bool) error {
 		status, _, _ = dll.NewProc("LsaAddAccountRights").Call(handle, uintptr(unsafe.Pointer(sid)), uintptr(unsafe.Pointer(&right)), 1)
 	}
 	err = check(status)
-	// LSA drops its account entry when the last assigned right is removed.
-	// Repeating an uninstall must also succeed when that entry is already gone.
 	if remove && err == windows.ERROR_FILE_NOT_FOUND {
 		return nil
 	}
